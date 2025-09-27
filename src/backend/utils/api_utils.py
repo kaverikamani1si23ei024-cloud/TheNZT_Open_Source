@@ -17,9 +17,14 @@ from dotenv import load_dotenv
 load_dotenv(dotenv_path=".env", override=True)
 
 REDIS_HOST = os.getenv("REDIS_HOST")
-REDIS_PORT = int(os.getenv("REDIS_PORT", 6379))
+REDIS_PORT_RAW = os.getenv("REDIS_PORT", "6379")
+try:
+    REDIS_PORT = int(REDIS_PORT_RAW) if REDIS_PORT_RAW else 6379
+except ValueError:
+    REDIS_PORT = 6379
 REDIS_PASSWORD = os.getenv("REDIS_PASSWORD")
 REDIS_USERNAME = os.getenv("REDIS_USERNAME", None)
+REDIS_ENABLED = bool(REDIS_HOST)
 logger = logging.getLogger("uvicorn")
 
 class RedisManager:
@@ -28,6 +33,9 @@ class RedisManager:
         self.client = None
 
     async def connect(self):
+        if not REDIS_ENABLED:
+            logger.info("Redis not configured (REDIS_HOST not set). Skipping Redis connection.")
+            return
         retries = 5
         delay = 1
 
@@ -61,6 +69,10 @@ class RedisManager:
             self.client = None
 
     async def safe_execute(self, command, *args, **kwargs):
+        if not self.client:
+            # Redis is disabled or not connected; return None gracefully
+            logger.debug(f"Redis disabled or not connected. Skipping command '{command}'.")
+            return None
         try:
             method = getattr(self.client, command)
             return await method(*args, **kwargs)
